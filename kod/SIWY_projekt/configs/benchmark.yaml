@@ -1,29 +1,29 @@
 experiment:
-  name: tsp_permutation_benchmark
-  use_raw_data: true
-  use_tensorboard: true
-  raw_data_dir: data/raw
-  output_csv: reports/benchmark_results.csv
-  figures_dir: reports/figures
-  tensorboard_log_dir: reports/runs
+  name: tsp_permutation_benchmark # TensorBoard run folder prefix
+  use_raw_data: true # true: use data/raw files; false: generate in memory
+  use_tensorboard: true # save logs for TensorBoard
+  raw_data_dir: data/raw # folder for raw .npz datasets
+  output_csv: reports/benchmark_results.csv # output CSV for results
+  figures_dir: reports/figures # output folder for PNG plots
+  tensorboard_log_dir: reports/runs # folder for TensorBoard logs
 
 data:
-  cities: [7, 9, 12, 15]
-  context_sizes: [30, 75, 150, 270, 500]
-  seeds: [0, 1, 2, 3, 4]
-  test_size: 90
+  cities: [7, 9, 12, 15] # number of cities (columns)
+  context_sizes: [30, 75, 150, 270, 500] # training samples (rows)
+  seeds: [0, 1, 2, 3, 4] # random city maps to average over
+  test_size: 90 # fixed test routes per map
 
 models:
-  include_tabpfn: true
-  selected: null
+  include_tabpfn: true # set false to run only baselines
+  selected: null # null = all, or e.g. [TabPFN, Ridge, LightGBM]
   tabpfn:
-    n_estimators: null
+    n_estimators: null # null = default, 1 or 4 = faster on CPU
   ridge:
-    alpha: 1.0
+    alpha: 1.0 # regularization strength
   random_forest:
-    n_estimators: 100
-    n_jobs: 1
+    n_estimators: 100 # number of trees
+    n_jobs: 1 # CPU threads (1 is faster on small tables)
   lightgbm:
-    n_estimators: 100
-    min_child_samples: 5
-    n_jobs: 1
+    n_estimators: 100 # number of trees
+    min_child_samples: 5 # min samples per leaf (works on small contexts)
+    n_jobs: 1 # CPU threads
