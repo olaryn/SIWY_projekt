@@ -1,83 +1,140 @@
-SIWY_tabPFN
-==============================
+# SIWY — TabPFN for Permutation Inputs (TSP)
 
-A short description of the project.
+Empirical analysis of In-Context Learning (ICL) models (`TabPFN`) on permutation-structured tabular data, using the Euclidean Traveling Salesperson Problem (TSP) tour-cost regression task.
 
-Project Organization
-------------
+---
 
-    ├── LICENSE
-    ├── Makefile           <- Makefile with commands like `make data` or `make train`
-    ├── README.md          <- The top-level README for developers using this project.
-    ├── data
-    │   ├── external       <- Data from third party sources.
-    │   ├── interim        <- Intermediate data that has been transformed.
-    │   ├── processed      <- The final, canonical data sets for modeling.
-    │   └── raw            <- The original, immutable data dump.
-    │
-    ├── docs               <- A default Sphinx project; see sphinx-doc.org for details
-    │
-    ├── models             <- Trained and serialized models, model predictions, or model summaries
-    │
-    ├── notebooks          <- Jupyter notebooks. Naming convention is a number (for ordering),
-    │                         the creator's initials, and a short `-` delimited description, e.g.
-    │                         `1.0-jqp-initial-data-exploration`.
-    │
-    ├── references         <- Data dictionaries, manuals, and all other explanatory materials.
-    │
-    ├── reports            <- Generated analysis as HTML, PDF, LaTeX, etc.
-    │   └── figures        <- Generated graphics and figures to be used in reporting
-    │
-    ├── requirements.txt   <- The requirements file for reproducing the analysis environment, e.g.
-    │                         generated with `pip freeze > requirements.txt`
-    │
-    ├── setup.py           <- makes project pip installable (pip install -e .) so src can be imported
-    ├── src                <- Source code for use in this project.
-    │   ├── __init__.py    <- Makes src a Python module
-    │   │
-    │   ├── data           <- Scripts to download or generate data
-    │   │   └── make_dataset.py
-    │   │
-    │   ├── features       <- Scripts to turn raw data into features for modeling
-    │   │   └── build_features.py
-    │   │
-    │   ├── models         <- Scripts to train models and then use trained models to make
-    │   │   │                 predictions
-    │   │   ├── predict_model.py
-    │   │   └── train_model.py
-    │   │
-    │   └── visualization  <- Scripts to create exploratory and results oriented visualizations
-    │       └── visualize.py
-    │
-    └── tox.ini            <- tox file with settings for running tox; see tox.readthedocs.io
+## Project Organization
 
-
---------
-
-## Test modelu TabPFN
-
-Skrypt uruchamia TabPFN na przykładowych, syntetycznych danych. Domyślnie
-sprawdza klasyfikację:
-
-```bash
-python src/models/train_model.py
+```text
+├── configs/
+│   └── benchmark.yaml                <- Single YAML config for datasets, models, and outputs
+├── data/
+│   └── raw/                          <- Immutable .npz TSP splits (read-only) + SHA-256 manifest.json
+├── notebooks/
+│   └── linear_probing.ipynb          <- Layer-wise linear probes on TabPFN hidden representations
+├── reports/
+│   ├── benchmark_results.csv         <- Raw per-(city, seed, context, model) results
+│   ├── benchmark_summary.csv         <- Aggregated mean/std metrics across seeds
+│   ├── figures/                      <- Generated PNG plots
+│   └── runs/                         <- TensorBoard event logs (gitignored)
+├── src/
+│   ├── data/
+│   │   ├── tsp_dataset.py            <- Scalable TSP generator, successor encoding, SHA-256 I/O
+│   │   └── make_dataset.py           <- CLI to build and verify immutable datasets in data/raw/
+│   ├── experiments/
+│   │   ├── permutation_benchmark.py  <- Main benchmark (TabPFN + baselines, CSV + TensorBoard)
+│   │   └── context_order.py          <- Context-order permutation sensitivity test
+│   ├── models/
+│   │   └── train_model.py            <- Initial 7-city prototype comparison
+│   └── visualization/
+│       └── visualize.py              <- Plot generator reading benchmark CSV results
+├── requirements.txt
+└── setup.py
 ```
 
-Aby przetestować regresję albo oba warianty:
+---
+
+## Setup
+
+Run all commands from `kod/SIWY_projekt/`.
+
+### 1. Python environment
 
 ```bash
-python src/models/train_model.py --task regression
-python src/models/train_model.py --task both
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
 ```
 
-Wyniki pokazują metrykę na wydzielonej części danych testowych. Pierwsze
-uruchomienie może pobrać wagi modelu TabPFN. Przed nim zaakceptuj licencję na
-https://ux.priorlabs.ai, pobierz klucz API i ustaw go w terminalu:
+### 2. TabPFN weights / API token
+
+The first `TabPFNRegressor` run downloads model weights. Accept the license at <https://ux.priorlabs.ai>, obtain your token, and export it as an environment variable (do not commit the token to the repository):
 
 ```bash
 export TABPFN_TOKEN="YOUR_TABPFN_API_KEY"
 ```
 
-Klucz ustaw jako zmienną środowiskową; nie zapisuj go w repozytorium.
+---
 
-<p><small>Project based on the <a target="_blank" href="https://drivendata.github.io/cookiecutter-data-science/">cookiecutter data science project template</a>. #cookiecutterdatascience</small></p>
+## Configuration
+
+All pipeline parameters live in `configs/benchmark.yaml`:
+
+- **`experiment`**: run name, output paths (`raw_data_dir`, `output_csv`, `figures_dir`, `tensorboard_log_dir`), and toggles (`use_raw_data`, `use_tensorboard`).
+- **`data`**: permutation lengths (`cities`), training context sizes (`context_sizes`), random seeds (`seeds`), and fixed hold-out `test_size`.
+- **`models`**: `include_tabpfn`, optional `selected` subset, and model hyperparameters (`tabpfn.n_estimators`, `ridge.alpha`, `random_forest`, `lightgbm`).
+
+> **Tip (quick local test):** Edit `configs/benchmark.yaml` to use a small grid (e.g., `cities: [7]`, `context_sizes: [30, 75, 150]`, `seeds: [0, 1]`, `test_size: 50`, `tabpfn.n_estimators: 1`) before launching a full multi-city run.
+
+---
+
+## Running the Benchmark Pipeline
+
+### Step 1 — Generate & verify immutable raw datasets (`data/raw/`)
+
+Creates read-only (`0444`) `.npz` splits and records their SHA-256 digests in `data/raw/manifest.json`. Existing files are verified and reused without overwriting.
+
+```bash
+.venv/bin/python src/data/make_dataset.py
+```
+
+Optional flags:
+
+```bash
+# Verify SHA-256 checksums of all datasets listed in data/raw/manifest.json
+.venv/bin/python src/data/make_dataset.py --verify-only
+
+# Use an alternative config file or force regeneration
+.venv/bin/python src/data/make_dataset.py --config configs/benchmark.yaml --force
+```
+
+### Step 2 — Run the benchmark
+
+Loads the verified read-only splits from `data/raw/` (creating any missing ones automatically if `use_raw_data: true`), evaluates `TabPFN`, `LinearRegression`, `Ridge`, `DecisionTree`, `RandomForest`, and `LightGBM`, checkpoints CSV results incrementally, and logs metrics + config to TensorBoard.
+
+```bash
+.venv/bin/python src/experiments/permutation_benchmark.py --resume
+```
+
+- Pass `--resume` to continue an interrupted run without recomputing completed `(n_cities, seed, context_size, model)` rows.
+- Pass `--config path/to/config.yaml` to run a custom YAML configuration.
+
+### Step 3 — Generate static figures
+
+Reads the CSV configured in `configs/benchmark.yaml` and saves PNG plots (`learning_curves_nmae.png`, `learning_curves_r2.png`, `scaling_by_cities.png`, `tabpfn_heatmap.png`, `runtime_comparison.png`) into `reports/figures/`.
+
+```bash
+.venv/bin/python src/visualization/visualize.py
+```
+
+Optional override for a custom CSV file:
+
+```bash
+.venv/bin/python src/visualization/visualize.py --input reports/benchmark_results.csv
+```
+
+### Step 4 — Inspect interactive logs in TensorBoard
+
+```bash
+.venv/bin/tensorboard --logdir reports/runs
+```
+
+Open the printed local URL (typically `http://localhost:6006`) to compare model curves across context sizes and inspect the saved YAML config under the **Text** tab.
+
+---
+
+## Additional Experiments
+
+- **Initial 7-city prototype comparison** (`TabPFN` vs `DecisionTree` vs `LinearRegression`):
+  ```bash
+  .venv/bin/python src/models/train_model.py
+  ```
+- **Context-order sensitivity test** (checks whether shuffling training row order affects `TabPFNRegressor` predictions):
+  ```bash
+  .venv/bin/python src/experiments/context_order.py
+  ```
+- **Layer-wise linear probing**: open and run `notebooks/linear_probing.ipynb` in Jupyter.
+
+---
+
+<p><small>Project based on the <a target="_blank" href="https://drivendata.github.io/cookiecutter-data-science/">cookiecutter data science project template</a>.</small></p>
