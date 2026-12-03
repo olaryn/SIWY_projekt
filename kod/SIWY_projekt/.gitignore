@@ -78,6 +78,12 @@ target/
 # exclude data from source control by default
 /data/
 
+# Virtual environments
+.venv/
+
+# TensorBoard logs
+/reports/runs/
+
 # Mac OS-specific storage files
 .DS_Store
 

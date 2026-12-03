@@ -1,0 +1,27 @@
+experiment:
+  name: tsp_permutation_benchmark
+  use_raw_data: true
+  raw_data_dir: data/raw
+  output_csv: reports/benchmark_results.csv
+  tensorboard_log_dir: reports/runs
+
+data:
+  cities: [7, 9, 12, 15]
+  context_sizes: [30, 75, 150, 270, 500]
+  seeds: [0, 1, 2, 3, 4]
+  test_size: 90
+
+models:
+  include_tabpfn: true
+  selected: null
+  tabpfn:
+    n_estimators: null
+  ridge:
+    alpha: 1.0
+  random_forest:
+    n_estimators: 100
+    n_jobs: 1
+  lightgbm:
+    n_estimators: 100
+    min_child_samples: 5
+    n_jobs: 1
