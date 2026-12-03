@@ -1,8 +1,10 @@
 experiment:
   name: tsp_permutation_benchmark
   use_raw_data: true
+  use_tensorboard: true
   raw_data_dir: data/raw
   output_csv: reports/benchmark_results.csv
+  figures_dir: reports/figures
   tensorboard_log_dir: reports/runs
 
 data:
