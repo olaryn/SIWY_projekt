@@ -17,17 +17,9 @@ import numpy as np
 from src.config import UTF8_ENCODING
 from src.enums import ArchiveKey, ManifestKey
 
-START_CITY = 0
-COORDINATE_DIMS = 2
-SYMMETRY_DIVISOR = 2
-MIN_CITIES = 4
-MIN_TEST_SIZE = 10
-MAX_TEST_FRACTION_DIVISOR = 4
 EXACT_ENUMERATION_LIMIT = 50_000
-HASH_CHUNK_BYTES = 65_536
 READ_ONLY_MODE = 0o444
 WRITABLE_MODE = 0o644
-JSON_INDENT = 2
 MANIFEST_FILENAME = "manifest.json"
 
 
@@ -56,7 +48,7 @@ def _lock_arrays(split: TSPSplit) -> TSPSplit:
 
 
 def compute_population_size(n_cities: int) -> int:
-    return factorial(n_cities - 1) // SYMMETRY_DIVISOR
+    return factorial(n_cities - 1) // 2
 
 
 def resolve_grid(
@@ -64,10 +56,8 @@ def resolve_grid(
     context_sizes: Sequence[int],
     test_size: int,
 ) -> tuple[int, int, list[int]]:
-    """Return (population_size, effective_test_size, valid_contexts)."""
     population_size = compute_population_size(n_cities)
-    max_auto_test = max(MIN_TEST_SIZE, population_size // MAX_TEST_FRACTION_DIVISOR)
-    effective_test_size = min(test_size, max_auto_test)
+    effective_test_size = min(test_size, max(10, population_size // 4))
     valid_contexts = [
         c
         for c in sorted(set(context_sizes))
@@ -93,22 +83,22 @@ def sample_unique_tours(
     rng: np.random.Generator,
 ) -> list[tuple[int, ...]]:
     population_size = compute_population_size(n_cities)
-    if n_cities < MIN_CITIES or not (0 < n_samples <= population_size):
+    if n_cities < 4 or not (0 < n_samples <= population_size):
         raise ValueError(
-            f"Invalid parameters: n_cities={n_cities} (min={MIN_CITIES}), "
+            f"Invalid parameters: n_cities={n_cities} (min=4), "
             f"n_samples={n_samples} (max={population_size})."
         )
 
     if population_size <= EXACT_ENUMERATION_LIMIT:
         all_routes = [
             route
-            for route in permutations(range(START_CITY + 1, n_cities))
+            for route in permutations(range(1, n_cities))
             if route[0] < route[-1]
         ]
         indices = rng.choice(len(all_routes), size=n_samples, replace=False)
         return [all_routes[int(idx)] for idx in indices]
 
-    base_cities = np.arange(START_CITY + 1, n_cities, dtype=int)
+    base_cities = np.arange(1, n_cities, dtype=int)
     seen: set[tuple[int, ...]] = set()
     sampled: list[tuple[int, ...]] = []
     while len(sampled) < n_samples:
@@ -130,7 +120,7 @@ def encode_successor_tours(
     routes = np.empty((n_samples, n_cities), dtype=int)
 
     for row_idx, remaining_cities in enumerate(sampled_tours):
-        route = (START_CITY, *remaining_cities)
+        route = (0, *remaining_cities)
         routes[row_idx] = route
         route_cost = 0.0
         for city, next_city in zip(route, route[1:] + route[:1]):
@@ -155,7 +145,7 @@ def _build_split(
 
     train_pool = min(max_context_size, population_size - test_size)
     rng = np.random.default_rng(random_state)
-    coordinates = rng.random((n_cities, COORDINATE_DIMS))
+    coordinates = rng.random((n_cities, 2))
     distances = compute_distance_matrix(coordinates)
 
     tours = sample_unique_tours(n_cities, train_pool + test_size, rng)
@@ -187,7 +177,7 @@ def generate_tsp_split(
 def compute_sha256(file_path: Path) -> str:
     digest = hashlib.sha256()
     with file_path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(HASH_CHUNK_BYTES), b""):
+        for chunk in iter(lambda: fh.read(65_536), b""):
             digest.update(chunk)
     return digest.hexdigest()
 
@@ -294,7 +284,7 @@ def save_raw_tsp_split(
         ManifestKey.TEST_SIZE: int(len(split.y_test)),
     }
     manifest_path.write_text(
-        json.dumps(manifest, indent=JSON_INDENT, sort_keys=True),
+        json.dumps(manifest, indent=2, sort_keys=True),
         encoding=UTF8_ENCODING,
     )
     return file_path, True

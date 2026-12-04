@@ -24,8 +24,6 @@ from src.data.tsp_dataset import (  # noqa: E402
 )
 from src.enums import DatasetStatus, ManifestKey  # noqa: E402
 
-SHA256_PREVIEW_LENGTH = 12
-
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
@@ -63,7 +61,7 @@ def verify_manifest(raw_dir: Path) -> int:
         if not file_path.exists():
             raise FileNotFoundError(f"Missing file listed in manifest: {file_path}")
         digest = verify_raw_split(file_path, manifest_path)
-        print(f"[OK] {filename} (sha256={digest[:SHA256_PREVIEW_LENGTH]}...)")
+        print(f"[OK] {filename} (sha256={digest[:12]}...)")
     return len(files)
 
 

@@ -47,15 +47,6 @@ from src.enums import (  # noqa: E402
     stat_column,
 )
 
-LIGHTGBM_SILENT_VERBOSITY = -1
-ONE_HOT_UNKNOWN_POLICY = "ignore"
-RESULTS_STEM_TOKEN = "results"
-SUMMARY_STEM_TOKEN = "summary"
-TIMESTAMP_FORMAT = "%Y%m%d_%H%M%S"
-TB_CONFIG_SUBDIR = "_config"
-TB_CONFIG_TAG = "experiment/config"
-TB_CONFIG_STEP = 0
-
 LOGGED_METRICS: tuple[MetricName, ...] = (
     MetricName.MAE,
     MetricName.NMAE,
@@ -93,19 +84,19 @@ def build_models(
 ) -> dict[ModelName, Any]:
     models: dict[ModelName, Any] = {
         ModelName.LINEAR_REGRESSION: make_pipeline(
-            OneHotEncoder(handle_unknown=ONE_HOT_UNKNOWN_POLICY),
+            OneHotEncoder(handle_unknown="ignore"),
             LinearRegression(),
         ),
         ModelName.RIDGE: make_pipeline(
-            OneHotEncoder(handle_unknown=ONE_HOT_UNKNOWN_POLICY),
+            OneHotEncoder(handle_unknown="ignore"),
             Ridge(alpha=models_cfg.ridge.alpha),
         ),
         ModelName.DECISION_TREE: make_pipeline(
-            OneHotEncoder(handle_unknown=ONE_HOT_UNKNOWN_POLICY),
+            OneHotEncoder(handle_unknown="ignore"),
             DecisionTreeRegressor(random_state=random_state),
         ),
         ModelName.RANDOM_FOREST: make_pipeline(
-            OneHotEncoder(handle_unknown=ONE_HOT_UNKNOWN_POLICY),
+            OneHotEncoder(handle_unknown="ignore"),
             RandomForestRegressor(
                 n_estimators=models_cfg.random_forest.n_estimators,
                 random_state=random_state,
@@ -113,14 +104,12 @@ def build_models(
             ),
         ),
         ModelName.LIGHTGBM: make_pipeline(
-            OneHotEncoder(
-                handle_unknown=ONE_HOT_UNKNOWN_POLICY, sparse_output=False
-            ),
+            OneHotEncoder(handle_unknown="ignore", sparse_output=False),
             LGBMRegressor(
                 n_estimators=models_cfg.lightgbm.n_estimators,
                 min_child_samples=models_cfg.lightgbm.min_child_samples,
                 random_state=random_state,
-                verbose=LIGHTGBM_SILENT_VERBOSITY,
+                verbose=-1,
                 n_jobs=models_cfg.lightgbm.n_jobs,
             ),
         ),
@@ -201,9 +190,9 @@ def summarize_results(results_df: pd.DataFrame) -> pd.DataFrame:
 
 
 def derive_summary_path(output_path: Path) -> Path:
-    summary_stem = output_path.stem.replace(RESULTS_STEM_TOKEN, SUMMARY_STEM_TOKEN)
+    summary_stem = output_path.stem.replace("results", "summary")
     if summary_stem == output_path.stem:
-        summary_stem = f"{output_path.stem}_{SUMMARY_STEM_TOKEN}"
+        summary_stem = f"{output_path.stem}_summary"
     return output_path.with_name(f"{summary_stem}{output_path.suffix}")
 
 
@@ -263,18 +252,18 @@ def log_to_tensorboard(
 
     from torch.utils.tensorboard import SummaryWriter
 
-    timestamp = datetime.now().strftime(TIMESTAMP_FORMAT)
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     run_root = (
         config.experiment.tensorboard_log_dir
         / f"{config.experiment.name}_{timestamp}"
     )
     summary_df = summarize_results(results_df)
 
-    with SummaryWriter(log_dir=str(run_root / TB_CONFIG_SUBDIR)) as cfg_writer:
+    with SummaryWriter(log_dir=str(run_root / "_config")) as cfg_writer:
         cfg_text = (
             "```yaml\n" + yaml.safe_dump(config.raw_dict, sort_keys=False) + "```"
         )
-        cfg_writer.add_text(TB_CONFIG_TAG, cfg_text, global_step=TB_CONFIG_STEP)
+        cfg_writer.add_text("experiment/config", cfg_text, global_step=0)
 
     mae_col = stat_column(MetricName.MAE, StatSuffix.MEAN)
     nmae_col = stat_column(MetricName.NMAE, StatSuffix.MEAN)

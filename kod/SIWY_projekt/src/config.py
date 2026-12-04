@@ -19,7 +19,6 @@ from src.enums import (
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG_PATH = PROJECT_ROOT / "configs" / "benchmark.yaml"
-DEFAULT_FIGURES_SUBDIR = "reports/figures"
 UTF8_ENCODING = "utf-8"
 
 
@@ -121,7 +120,7 @@ class BenchmarkConfig:
                 raw_data_dir=resolve_path(exp_raw[ExperimentKey.RAW_DATA_DIR]),
                 output_csv=resolve_path(exp_raw[ExperimentKey.OUTPUT_CSV]),
                 figures_dir=resolve_path(
-                    exp_raw.get(ExperimentKey.FIGURES_DIR, DEFAULT_FIGURES_SUBDIR)
+                    exp_raw.get(ExperimentKey.FIGURES_DIR, "reports/figures")
                 ),
                 tensorboard_log_dir=resolve_path(
                     exp_raw[ExperimentKey.TENSORBOARD_LOG_DIR]

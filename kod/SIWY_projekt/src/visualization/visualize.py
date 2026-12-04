@@ -33,20 +33,7 @@ from src.enums import (  # noqa: E402
 )
 
 FIGURE_DPI = 200
-LINE_WIDTH = 2.0
-MARKER_SIZE = 6
-BAND_ALPHA = 0.14
-GRID_ALPHA = 0.35
 R2_Y_LIMITS = (-0.25, 1.05)
-MAX_PANEL_COLS = 2
-MAX_LEGEND_COLS = 6
-MIN_CITIES_FOR_SCALING = 2
-HEATMAP_WHITE_TEXT_THRESHOLD = 0.62
-DEFAULT_MODEL_STYLE: dict[str, str] = {
-    "color": "#7f7f7f",
-    "marker": "o",
-    "linestyle": "-",
-}
 
 AGGREGATED_METRICS: tuple[MetricName, ...] = (
     MetricName.MAE,
@@ -130,16 +117,16 @@ def _plot_series(
         sub = df[df[ResultColumn.MODEL] == model].sort_values(x_col)
         if sub.empty:
             continue
-        style = MODEL_STYLES.get(model, DEFAULT_MODEL_STYLE)
+        style = MODEL_STYLES.get(
+            model, {"color": "#7f7f7f", "marker": "o", "linestyle": "-"}
+        )
         x = sub[x_col].to_numpy()
         y = sub[mean_col].to_numpy()
         y_std = sub[std_col].to_numpy()
-        ax.plot(
-            x, y, label=model, linewidth=LINE_WIDTH, markersize=MARKER_SIZE, **style
-        )
+        ax.plot(x, y, label=model, linewidth=2.0, markersize=6, **style)
         if np.any(y_std > 0):
             ax.fill_between(
-                x, y - y_std, y + y_std, color=style["color"], alpha=BAND_ALPHA
+                x, y - y_std, y + y_std, color=style["color"], alpha=0.14
             )
 
 
@@ -160,7 +147,7 @@ def plot_learning_curves(
 ) -> Path:
     cities = sorted(agg_df[ResultColumn.N_CITIES].unique())
     models = _ordered_models(agg_df)
-    n_cols = min(MAX_PANEL_COLS, len(cities))
+    n_cols = min(2, len(cities))
     n_rows = int(np.ceil(len(cities) / n_cols))
 
     fig, axes = plt.subplots(
@@ -173,7 +160,7 @@ def plot_learning_curves(
         ax.set_title(f"{n_cities} cities", fontsize=12, fontweight="bold")
         ax.set_xlabel("Training context size")
         ax.set_ylabel(ylabel)
-        ax.grid(True, linestyle="--", alpha=GRID_ALPHA)
+        ax.grid(True, linestyle="--", alpha=0.35)
         if y_limits is not None:
             ax.set_ylim(*y_limits)
 
@@ -186,7 +173,7 @@ def plot_learning_curves(
         labels,
         loc="upper center",
         bbox_to_anchor=(0.5, 0.99),
-        ncol=min(len(labels), MAX_LEGEND_COLS),
+        ncol=min(len(labels), 6),
         frameon=True,
     )
     fig.suptitle(title, fontsize=14, fontweight="bold", y=1.04)
@@ -196,12 +183,12 @@ def plot_learning_curves(
 
 def plot_scaling_by_cities(agg_df: pd.DataFrame, output_path: Path) -> Path | None:
     cities = sorted(agg_df[ResultColumn.N_CITIES].unique())
-    if len(cities) < MIN_CITIES_FOR_SCALING:
+    if len(cities) < 2:
         return None
 
     counts = agg_df.groupby(ResultColumn.CONTEXT_SIZE)[ResultColumn.N_CITIES].nunique()
     common = sorted(counts[counts == len(cities)].index.tolist()) or sorted(
-        counts[counts >= MIN_CITIES_FOR_SCALING].index.tolist()
+        counts[counts >= 2].index.tolist()
     )
     if not common:
         return None
@@ -226,7 +213,7 @@ def plot_scaling_by_cities(agg_df: pd.DataFrame, output_path: Path) -> Path | No
             ax.set_xlabel("Number of cities (permutation length)")
             ax.set_ylabel(ylabel)
             ax.set_xticks(cities)
-            ax.grid(True, linestyle="--", alpha=GRID_ALPHA)
+            ax.grid(True, linestyle="--", alpha=0.35)
             if ylim is not None:
                 ax.set_ylim(*ylim)
 
@@ -236,7 +223,7 @@ def plot_scaling_by_cities(agg_df: pd.DataFrame, output_path: Path) -> Path | No
         labels,
         loc="upper center",
         bbox_to_anchor=(0.5, 1.0),
-        ncol=min(len(labels), MAX_LEGEND_COLS),
+        ncol=min(len(labels), 6),
         frameon=True,
     )
     fig.suptitle(
@@ -292,10 +279,7 @@ def plot_tabpfn_heatmap(agg_df: pd.DataFrame, output_path: Path) -> Path | None:
             for c in range(data.shape[1]):
                 val = data[r, c]
                 text = "—" if np.isnan(val) else f"{val:.3f}"
-                is_dark = (
-                    not np.isnan(val)
-                    and (val - vmin) / span > HEATMAP_WHITE_TEXT_THRESHOLD
-                )
+                is_dark = not np.isnan(val) and (val - vmin) / span > 0.62
                 ax.text(
                     c,
                     r,
@@ -333,13 +317,15 @@ def plot_runtime_comparison(agg_df: pd.DataFrame, output_path: Path) -> Path:
         sub = runtime_df[runtime_df[ResultColumn.MODEL] == model]
         if sub.empty:
             continue
-        style = MODEL_STYLES.get(model, DEFAULT_MODEL_STYLE)
+        style = MODEL_STYLES.get(
+            model, {"color": "#7f7f7f", "marker": "o", "linestyle": "-"}
+        )
         ax.plot(
             sub[ResultColumn.CONTEXT_SIZE],
             sub[time_col],
             label=model,
-            linewidth=LINE_WIDTH,
-            markersize=MARKER_SIZE,
+            linewidth=2.0,
+            markersize=6,
             **style,
         )
 
@@ -347,7 +333,7 @@ def plot_runtime_comparison(agg_df: pd.DataFrame, output_path: Path) -> Path:
     ax.set_xlabel("Training context size")
     ax.set_ylabel("Mean fit + predict time [s] (log scale)")
     ax.set_title("Model runtime comparison", fontsize=13, fontweight="bold")
-    ax.grid(True, which="both", linestyle="--", alpha=GRID_ALPHA)
+    ax.grid(True, which="both", linestyle="--", alpha=0.35)
     ax.legend(frameon=True)
     fig.tight_layout()
     return _save_fig(fig, output_path)
