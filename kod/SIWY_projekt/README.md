@@ -39,22 +39,50 @@ Empirical analysis of In-Context Learning (ICL) models (`TabPFN`) on permutation
 
 ## Setup
 
-Run all commands from `kod/SIWY_projekt/`.
+Run all commands from `kod/SIWY_projekt/`. **Requires Python >= 3.11** (used for `enum.StrEnum`).
 
 ### 1. Python environment
 
+**Option A — with `uv` (recommended, automatically downloads Python 3.12):**
+
 ```bash
-python3 -m venv .venv
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r requirements.txt
+```
+
+**Option B — with standard `venv` (if you already have Python 3.11/3.12 installed):**
+
+```bash
+python3.12 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 ```
 
-### 2. TabPFN weights / API token
-
-The first `TabPFNRegressor` run downloads model weights. Accept the license at <https://ux.priorlabs.ai>, obtain your token, and export it as an environment variable (do not commit the token to the repository):
+Verify the Python version:
 
 ```bash
-export TABPFN_TOKEN="YOUR_TABPFN_API_KEY"
+.venv/bin/python test_environment.py
 ```
+
+> **Note (older NVIDIA GPUs, e.g. GTX 10xx / Pascal `sm_61`):** Default `torch` wheels target CUDA 13 (`sm_75+`). If PyTorch warns about unsupported compute capability, switch to the CUDA 12.6 build:
+> ```bash
+> uv pip install --python .venv/bin/python --reinstall-package torch --index-url https://download.pytorch.org/whl/cu126 torch
+> ```
+
+### 2. TabPFN weights / API token
+
+The first `TabPFNRegressor` run downloads model weights (~876 MB). Accept the license at <https://ux.priorlabs.ai>, obtain your API key, and configure it in one of two ways (never commit the token to git):
+
+- **Option A — `.env` file (recommended, gitignored):**
+  ```bash
+  cp .env.example .env
+  # edit .env and replace YOUR_TABPFN_API_KEY with your token
+  ```
+- **Option B — shell environment variable:**
+  ```bash
+  export TABPFN_TOKEN="YOUR_TABPFN_API_KEY"
+  ```
+
+> **Tip (WSL / slow HuggingFace downloads):** If the first model weight download stalls, run with `HF_HUB_DISABLE_XET=1` prefixed to the command.
 
 ---
 
