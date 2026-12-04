@@ -1,4 +1,4 @@
-"""Benchmark TabPFN i modeli baseline na TSP z konfiguracją YAML i TensorBoard."""
+"""Benchmark TabPFN and baseline models on Euclidean TSP with YAML config and TensorBoard."""
 
 from __future__ import annotations
 
@@ -28,80 +28,120 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from src.config import (  # noqa: E402
+    DEFAULT_CONFIG_PATH,
+    BenchmarkConfig,
+    ModelsConfig,
+)
 from src.data.tsp_dataset import (  # noqa: E402
+    TSPSplit,
     generate_tsp_split,
     get_or_create_raw_tsp_split,
     resolve_grid,
 )
+from src.enums import (  # noqa: E402
+    MetricName,
+    ModelName,
+    ResultColumn,
+    StatSuffix,
+    stat_column,
+)
 
-DEFAULT_CONFIG = PROJECT_ROOT / "configs" / "benchmark.yaml"
+LIGHTGBM_SILENT_VERBOSITY = -1
+ONE_HOT_UNKNOWN_POLICY = "ignore"
+RESULTS_STEM_TOKEN = "results"
+SUMMARY_STEM_TOKEN = "summary"
+TIMESTAMP_FORMAT = "%Y%m%d_%H%M%S"
+TB_CONFIG_SUBDIR = "_config"
+TB_CONFIG_TAG = "experiment/config"
+TB_CONFIG_STEP = 0
+
+LOGGED_METRICS: tuple[MetricName, ...] = (
+    MetricName.MAE,
+    MetricName.NMAE,
+    MetricName.RMSE,
+    MetricName.R2,
+    MetricName.FIT_TIME_S,
+    MetricName.PREDICT_TIME_S,
+)
+
+RunKey = tuple[int, int, int, str]
 
 
-def resolve_path(value: str | Path) -> Path:
-    path = Path(value)
-    return path if path.is_absolute() else PROJECT_ROOT / path
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Benchmark TabPFN and baseline regressors on Euclidean TSP."
+    )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=DEFAULT_CONFIG_PATH,
+        help="Path to the YAML config file.",
+    )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Skip configurations already saved in the output CSV.",
+    )
+    return parser.parse_args()
 
 
 def build_models(
     n_cities: int,
     random_state: int,
-    models_cfg: dict[str, Any],
-) -> dict[str, Any]:
-    ridge_cfg = models_cfg.get("ridge", {})
-    rf_cfg = models_cfg.get("random_forest", {})
-    lgbm_cfg = models_cfg.get("lightgbm", {})
-    tabpfn_cfg = models_cfg.get("tabpfn", {})
-
-    models: dict[str, Any] = {
-        "LinearRegression": make_pipeline(
-            OneHotEncoder(handle_unknown="ignore"),
+    models_cfg: ModelsConfig,
+) -> dict[ModelName, Any]:
+    models: dict[ModelName, Any] = {
+        ModelName.LINEAR_REGRESSION: make_pipeline(
+            OneHotEncoder(handle_unknown=ONE_HOT_UNKNOWN_POLICY),
             LinearRegression(),
         ),
-        "Ridge": make_pipeline(
-            OneHotEncoder(handle_unknown="ignore"),
-            Ridge(alpha=float(ridge_cfg.get("alpha", 1.0))),
+        ModelName.RIDGE: make_pipeline(
+            OneHotEncoder(handle_unknown=ONE_HOT_UNKNOWN_POLICY),
+            Ridge(alpha=models_cfg.ridge.alpha),
         ),
-        "DecisionTree": make_pipeline(
-            OneHotEncoder(handle_unknown="ignore"),
+        ModelName.DECISION_TREE: make_pipeline(
+            OneHotEncoder(handle_unknown=ONE_HOT_UNKNOWN_POLICY),
             DecisionTreeRegressor(random_state=random_state),
         ),
-        "RandomForest": make_pipeline(
-            OneHotEncoder(handle_unknown="ignore"),
+        ModelName.RANDOM_FOREST: make_pipeline(
+            OneHotEncoder(handle_unknown=ONE_HOT_UNKNOWN_POLICY),
             RandomForestRegressor(
-                n_estimators=int(rf_cfg.get("n_estimators", 100)),
+                n_estimators=models_cfg.random_forest.n_estimators,
                 random_state=random_state,
-                n_jobs=int(rf_cfg.get("n_jobs", 1)),
+                n_jobs=models_cfg.random_forest.n_jobs,
             ),
         ),
-        "LightGBM": make_pipeline(
-            OneHotEncoder(handle_unknown="ignore", sparse_output=False),
+        ModelName.LIGHTGBM: make_pipeline(
+            OneHotEncoder(
+                handle_unknown=ONE_HOT_UNKNOWN_POLICY, sparse_output=False
+            ),
             LGBMRegressor(
-                n_estimators=int(lgbm_cfg.get("n_estimators", 100)),
-                min_child_samples=int(lgbm_cfg.get("min_child_samples", 5)),
+                n_estimators=models_cfg.lightgbm.n_estimators,
+                min_child_samples=models_cfg.lightgbm.min_child_samples,
                 random_state=random_state,
-                verbose=-1,
-                n_jobs=int(lgbm_cfg.get("n_jobs", 1)),
+                verbose=LIGHTGBM_SILENT_VERBOSITY,
+                n_jobs=models_cfg.lightgbm.n_jobs,
             ),
         ),
     }
 
-    if models_cfg.get("include_tabpfn", True):
+    if models_cfg.include_tabpfn:
         from tabpfn import TabPFNRegressor
 
         tabpfn_kwargs: dict[str, Any] = {
             "categorical_features_indices": list(range(n_cities)),
             "random_state": random_state,
         }
-        if tabpfn_cfg.get("n_estimators") is not None:
-            tabpfn_kwargs["n_estimators"] = int(tabpfn_cfg["n_estimators"])
-        models["TabPFN"] = TabPFNRegressor(**tabpfn_kwargs)
+        if models_cfg.tabpfn.n_estimators is not None:
+            tabpfn_kwargs["n_estimators"] = models_cfg.tabpfn.n_estimators
+        models[ModelName.TABPFN] = TabPFNRegressor(**tabpfn_kwargs)
 
-    selected = models_cfg.get("selected")
-    if selected is not None:
-        unknown = set(selected) - set(models)
-        if unknown:
-            raise ValueError(f"Nieznane modele: {sorted(unknown)}.")
-        models = {name: models[name] for name in selected}
+    if models_cfg.selected is not None:
+        missing = [m for m in models_cfg.selected if m not in models]
+        if missing:
+            raise ValueError(f"Requested model(s) unavailable: {missing}.")
+        models = {name: models[name] for name in models_cfg.selected}
 
     return models
 
@@ -124,133 +164,171 @@ def evaluate_model(
     mae = float(mean_absolute_error(y_test, preds))
     mean_cost = float(np.mean(y_test))
     return {
-        "mae": mae,
-        "nmae": mae / mean_cost if mean_cost > 0 else float("nan"),
-        "rmse": float(root_mean_squared_error(y_test, preds)),
-        "r2": float(r2_score(y_test, preds)),
-        "fit_time_s": fit_time,
-        "predict_time_s": predict_time,
+        MetricName.MAE: mae,
+        MetricName.NMAE: mae / mean_cost if mean_cost > 0 else float("nan"),
+        MetricName.RMSE: float(root_mean_squared_error(y_test, preds)),
+        MetricName.R2: float(r2_score(y_test, preds)),
+        MetricName.FIT_TIME_S: fit_time,
+        MetricName.PREDICT_TIME_S: predict_time,
     }
 
 
 def summarize_results(results_df: pd.DataFrame) -> pd.DataFrame:
-    metrics = ["mae", "nmae", "rmse", "r2", "fit_time_s", "predict_time_s"]
+    group_cols = [
+        ResultColumn.N_CITIES,
+        ResultColumn.CONTEXT_SIZE,
+        ResultColumn.MODEL,
+    ]
     return (
-        results_df.groupby(["n_cities", "context_size", "model"], as_index=False)
+        results_df.groupby(group_cols, as_index=False)
         .agg(
-            n_seeds=("seed", "nunique"),
+            **{ResultColumn.N_SEEDS: (ResultColumn.SEED, "nunique")},
             **{
-                f"{m}_{stat}": (m, stat)
-                for m in metrics
-                for stat in ("mean", "std")
+                stat_column(metric, stat): (metric, stat)
+                for metric in LOGGED_METRICS
+                for stat in (StatSuffix.MEAN, StatSuffix.STD)
             },
         )
-        .sort_values(["n_cities", "context_size", "mae_mean"])
+        .sort_values(
+            [
+                ResultColumn.N_CITIES,
+                ResultColumn.CONTEXT_SIZE,
+                stat_column(MetricName.MAE, StatSuffix.MEAN),
+            ]
+        )
         .reset_index(drop=True)
     )
+
+
+def derive_summary_path(output_path: Path) -> Path:
+    summary_stem = output_path.stem.replace(RESULTS_STEM_TOKEN, SUMMARY_STEM_TOKEN)
+    if summary_stem == output_path.stem:
+        summary_stem = f"{output_path.stem}_{SUMMARY_STEM_TOKEN}"
+    return output_path.with_name(f"{summary_stem}{output_path.suffix}")
 
 
 def save_outputs(results_df: pd.DataFrame, output_path: Path) -> Path:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     results_df.to_csv(output_path, index=False)
 
-    summary_name = output_path.stem.replace("results", "summary")
-    if summary_name == output_path.stem:
-        summary_name = f"{output_path.stem}_summary"
-    summary_path = output_path.with_name(f"{summary_name}{output_path.suffix}")
+    summary_path = derive_summary_path(output_path)
     summarize_results(results_df).to_csv(summary_path, index=False)
     return summary_path
 
 
+def load_existing_checkpoint(
+    output_path: Path,
+) -> tuple[list[dict[str, Any]], set[RunKey]]:
+    if not output_path.exists():
+        return [], set()
+
+    rows = pd.read_csv(output_path).to_dict(orient="records")
+    completed = {
+        (
+            int(row[ResultColumn.N_CITIES]),
+            int(row[ResultColumn.SEED]),
+            int(row[ResultColumn.CONTEXT_SIZE]),
+            str(row[ResultColumn.MODEL]),
+        )
+        for row in rows
+    }
+    print(f"Resumed from {output_path}: loaded {len(rows)} saved row(s).")
+    return rows, completed
+
+
+def load_split(
+    config: BenchmarkConfig,
+    n_cities: int,
+    max_ctx: int,
+    effective_test: int,
+    seed: int,
+) -> TSPSplit:
+    if config.experiment.use_raw_data:
+        return get_or_create_raw_tsp_split(
+            config.experiment.raw_data_dir,
+            n_cities,
+            max_ctx,
+            effective_test,
+            seed,
+        )
+    return generate_tsp_split(n_cities, max_ctx, effective_test, seed)
+
+
 def log_to_tensorboard(
     results_df: pd.DataFrame,
-    tb_log_dir: Path,
-    cfg: dict[str, Any],
+    config: BenchmarkConfig,
 ) -> Path | None:
     if results_df.empty:
         return None
 
     from torch.utils.tensorboard import SummaryWriter
 
-    run_name = cfg["experiment"]["name"]
-    run_root = tb_log_dir / f"{run_name}_{datetime.now():%Y%m%d_%H%M%S}"
+    timestamp = datetime.now().strftime(TIMESTAMP_FORMAT)
+    run_root = (
+        config.experiment.tensorboard_log_dir
+        / f"{config.experiment.name}_{timestamp}"
+    )
     summary_df = summarize_results(results_df)
 
-    with SummaryWriter(log_dir=str(run_root / "_config")) as cfg_writer:
-        cfg_text = "```yaml\n" + yaml.safe_dump(cfg, sort_keys=False) + "```"
-        cfg_writer.add_text("experiment/config", cfg_text, global_step=0)
+    with SummaryWriter(log_dir=str(run_root / TB_CONFIG_SUBDIR)) as cfg_writer:
+        cfg_text = (
+            "```yaml\n" + yaml.safe_dump(config.raw_dict, sort_keys=False) + "```"
+        )
+        cfg_writer.add_text(TB_CONFIG_TAG, cfg_text, global_step=TB_CONFIG_STEP)
+
+    mae_col = stat_column(MetricName.MAE, StatSuffix.MEAN)
+    nmae_col = stat_column(MetricName.NMAE, StatSuffix.MEAN)
+    rmse_col = stat_column(MetricName.RMSE, StatSuffix.MEAN)
+    r2_col = stat_column(MetricName.R2, StatSuffix.MEAN)
+    fit_col = stat_column(MetricName.FIT_TIME_S, StatSuffix.MEAN)
+    pred_col = stat_column(MetricName.PREDICT_TIME_S, StatSuffix.MEAN)
 
     for (n_cities, model_name), group in summary_df.groupby(
-        ["n_cities", "model"], sort=True
+        [ResultColumn.N_CITIES, ResultColumn.MODEL], sort=True
     ):
         series_dir = run_root / f"n{int(n_cities):02d}_{model_name}"
         tag = f"n{int(n_cities):02d}_cities"
         with SummaryWriter(log_dir=str(series_dir)) as writer:
-            for _, row in group.sort_values("context_size").iterrows():
-                step = int(row["context_size"])
-                writer.add_scalar(f"{tag}/mae_mean", float(row["mae_mean"]), step)
-                writer.add_scalar(f"{tag}/nmae_mean", float(row["nmae_mean"]), step)
-                writer.add_scalar(f"{tag}/rmse_mean", float(row["rmse_mean"]), step)
-                writer.add_scalar(f"{tag}/r2_mean", float(row["r2_mean"]), step)
-                total_t = float(row["fit_time_s_mean"]) + float(
-                    row["predict_time_s_mean"]
+            for _, row in group.sort_values(ResultColumn.CONTEXT_SIZE).iterrows():
+                step = int(row[ResultColumn.CONTEXT_SIZE])
+                writer.add_scalar(f"{tag}/{mae_col}", float(row[mae_col]), step)
+                writer.add_scalar(f"{tag}/{nmae_col}", float(row[nmae_col]), step)
+                writer.add_scalar(f"{tag}/{rmse_col}", float(row[rmse_col]), step)
+                writer.add_scalar(f"{tag}/{r2_col}", float(row[r2_col]), step)
+                total_t = float(row[fit_col]) + float(row[pred_col])
+                writer.add_scalar(
+                    f"{tag}/{MetricName.TOTAL_TIME_S}", total_t, step
                 )
-                writer.add_scalar(f"{tag}/total_time_s", total_t, step)
 
     return run_root
 
 
-def run_benchmark(cfg: dict[str, Any], resume: bool = False) -> pd.DataFrame:
-    exp_cfg = cfg["experiment"]
-    data_cfg = cfg["data"]
-    models_cfg = cfg.get("models", {})
-
-    output_path = resolve_path(exp_cfg["output_csv"])
-    raw_dir = resolve_path(exp_cfg["raw_data_dir"])
-    tb_log_dir = resolve_path(exp_cfg["tensorboard_log_dir"])
-    use_raw = bool(exp_cfg.get("use_raw_data", True))
-    use_tb = bool(exp_cfg.get("use_tensorboard", True))
-
-    rows: list[dict[str, Any]] = []
-    completed: set[tuple[int, int, int, str]] = set()
-    if resume and output_path.exists():
-        rows = pd.read_csv(output_path).to_dict(orient="records")
-        completed = {
-            (int(r["n_cities"]), int(r["seed"]), int(r["context_size"]), str(r["model"]))
-            for r in rows
-        }
-        print(f"Wznowiono z {output_path}: {len(rows)} zapisanych wierszy.")
-
-    cities_list = [int(c) for c in data_cfg["cities"]]
-    context_sizes = [int(c) for c in data_cfg["context_sizes"]]
-    seeds = [int(s) for s in data_cfg["seeds"]]
-    test_size = int(data_cfg["test_size"])
+def run_benchmark(config: BenchmarkConfig, resume: bool = False) -> pd.DataFrame:
+    output_path = config.experiment.output_csv
+    rows, completed = (
+        load_existing_checkpoint(output_path) if resume else ([], set())
+    )
 
     try:
-        for n_cities in cities_list:
+        for n_cities in config.data.cities:
             population_size, effective_test, valid_contexts = resolve_grid(
-                n_cities, context_sizes, test_size
+                n_cities, config.data.context_sizes, config.data.test_size
             )
             if not valid_contexts:
                 continue
 
             max_ctx = max(valid_contexts)
-            for seed in seeds:
-                if use_raw:
-                    split = get_or_create_raw_tsp_split(
-                        raw_dir, n_cities, max_ctx, effective_test, seed
-                    )
-                else:
-                    split = generate_tsp_split(n_cities, max_ctx, effective_test, seed)
+            for seed in config.data.seeds:
+                split = load_split(config, n_cities, max_ctx, effective_test, seed)
 
                 for ctx in valid_contexts:
                     X_train = split.X_train_pool[:ctx]
                     y_train = split.y_train_pool[:ctx]
-                    models = build_models(n_cities, seed, models_cfg)
+                    models = build_models(n_cities, seed, config.models)
 
                     updated = False
                     for model_name, model in models.items():
-                        key = (n_cities, seed, ctx, model_name)
+                        key: RunKey = (n_cities, seed, ctx, str(model_name))
                         if key in completed:
                             continue
 
@@ -259,23 +337,26 @@ def run_benchmark(cfg: dict[str, Any], resume: bool = False) -> pd.DataFrame:
                         )
                         rows.append(
                             {
-                                "n_cities": n_cities,
-                                "population_size": population_size,
-                                "seed": seed,
-                                "context_size": ctx,
-                                "test_size": len(split.y_test),
-                                "model": model_name,
+                                ResultColumn.N_CITIES: n_cities,
+                                ResultColumn.POPULATION_SIZE: population_size,
+                                ResultColumn.SEED: seed,
+                                ResultColumn.CONTEXT_SIZE: ctx,
+                                ResultColumn.TEST_SIZE: len(split.y_test),
+                                ResultColumn.MODEL: str(model_name),
                                 **metrics,
                             }
                         )
                         completed.add(key)
                         updated = True
-                        total_t = metrics["fit_time_s"] + metrics["predict_time_s"]
+                        total_t = (
+                            metrics[MetricName.FIT_TIME_S]
+                            + metrics[MetricName.PREDICT_TIME_S]
+                        )
                         print(
                             f"n={n_cities:2d} | seed={seed} | ctx={ctx:4d} | "
-                            f"{model_name:16s} | MAE={metrics['mae']:.4f} | "
-                            f"NMAE={metrics['nmae']:.4f} | R²={metrics['r2']:.4f} | "
-                            f"t={total_t:.2f}s"
+                            f"{model_name:16s} | MAE={metrics[MetricName.MAE]:.4f} | "
+                            f"NMAE={metrics[MetricName.NMAE]:.4f} | "
+                            f"R2={metrics[MetricName.R2]:.4f} | t={total_t:.2f}s"
                         )
 
                     if updated:
@@ -284,30 +365,20 @@ def run_benchmark(cfg: dict[str, Any], resume: bool = False) -> pd.DataFrame:
         results_df = pd.DataFrame(rows)
         if not results_df.empty:
             summary_path = save_outputs(results_df, output_path)
-            print(f"\nWyniki surowe: {output_path}")
-            print(f"Podsumowanie:  {summary_path}")
-            if use_tb:
-                tb_dir = log_to_tensorboard(results_df, tb_log_dir, cfg)
+            print(f"\nRaw results:  {output_path}")
+            print(f"Summary CSV:  {summary_path}")
+            if config.experiment.use_tensorboard:
+                tb_dir = log_to_tensorboard(results_df, config)
                 if tb_dir is not None:
-                    print(f"TensorBoard:   {tb_dir}")
+                    print(f"TensorBoard:  {tb_dir}")
 
     return pd.DataFrame(rows)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Benchmark TabPFN i modeli baseline na TSP."
-    )
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
-    parser.add_argument("--resume", action="store_true")
-    args = parser.parse_args()
-
-    config_path = resolve_path(args.config)
-    if not config_path.exists():
-        raise FileNotFoundError(f"Brak pliku konfiguracyjnego: {config_path}")
-
-    cfg = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    run_benchmark(cfg, resume=args.resume)
+    args = parse_args()
+    config = BenchmarkConfig.from_yaml(args.config)
+    run_benchmark(config, resume=args.resume)
 
 
 if __name__ == "__main__":

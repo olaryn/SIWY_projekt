@@ -19,6 +19,8 @@ Empirical analysis of In-Context Learning (ICL) models (`TabPFN`) on permutation
 │   ├── figures/                      <- Generated PNG plots
 │   └── runs/                         <- TensorBoard event logs (gitignored)
 ├── src/
+│   ├── config.py                     <- Typed YAML config loader and path helpers
+│   ├── enums.py                      <- Shared domain StrEnums (models, metrics, columns, files)
 │   ├── data/
 │   │   ├── tsp_dataset.py            <- Scalable TSP generator, successor encoding, SHA-256 I/O
 │   │   └── make_dataset.py           <- CLI to build and verify immutable datasets in data/raw/
