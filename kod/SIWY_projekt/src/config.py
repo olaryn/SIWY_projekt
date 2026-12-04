@@ -8,10 +8,18 @@ from typing import Any
 
 import yaml
 
-from src.enums import ConfigSection, ModelName
+from src.enums import (
+    ConfigSection,
+    DataKey,
+    ExperimentKey,
+    ModelName,
+    ModelParamKey,
+    ModelsKey,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG_PATH = PROJECT_ROOT / "configs" / "benchmark.yaml"
+DEFAULT_FIGURES_SUBDIR = "reports/figures"
 UTF8_ENCODING = "utf-8"
 
 
@@ -90,50 +98,81 @@ class BenchmarkConfig:
         data_raw = raw[ConfigSection.DATA]
         models_raw = raw.get(ConfigSection.MODELS, {})
 
-        selected_raw = models_raw.get("selected")
+        selected_raw = models_raw.get(ModelsKey.SELECTED)
         selected = (
             tuple(ModelName(name) for name in selected_raw)
             if selected_raw is not None
             else None
         )
 
-        tabpfn_raw = models_raw.get("tabpfn", {})
-        ridge_raw = models_raw.get("ridge", {})
-        rf_raw = models_raw.get("random_forest", {})
-        lgbm_raw = models_raw.get("lightgbm", {})
-        n_est_raw = tabpfn_raw.get("n_estimators")
+        tabpfn_raw = models_raw.get(ModelsKey.TABPFN, {})
+        ridge_raw = models_raw.get(ModelsKey.RIDGE, {})
+        rf_raw = models_raw.get(ModelsKey.RANDOM_FOREST, {})
+        lgbm_raw = models_raw.get(ModelsKey.LIGHTGBM, {})
+        n_est_raw = tabpfn_raw.get(ModelParamKey.N_ESTIMATORS)
 
         return cls(
             experiment=ExperimentConfig(
-                name=str(exp_raw["name"]),
-                use_raw_data=bool(exp_raw.get("use_raw_data", True)),
-                use_tensorboard=bool(exp_raw.get("use_tensorboard", True)),
-                raw_data_dir=resolve_path(exp_raw["raw_data_dir"]),
-                output_csv=resolve_path(exp_raw["output_csv"]),
-                figures_dir=resolve_path(exp_raw.get("figures_dir", "reports/figures")),
-                tensorboard_log_dir=resolve_path(exp_raw["tensorboard_log_dir"]),
+                name=str(exp_raw[ExperimentKey.NAME]),
+                use_raw_data=bool(exp_raw.get(ExperimentKey.USE_RAW_DATA, True)),
+                use_tensorboard=bool(
+                    exp_raw.get(ExperimentKey.USE_TENSORBOARD, True)
+                ),
+                raw_data_dir=resolve_path(exp_raw[ExperimentKey.RAW_DATA_DIR]),
+                output_csv=resolve_path(exp_raw[ExperimentKey.OUTPUT_CSV]),
+                figures_dir=resolve_path(
+                    exp_raw.get(ExperimentKey.FIGURES_DIR, DEFAULT_FIGURES_SUBDIR)
+                ),
+                tensorboard_log_dir=resolve_path(
+                    exp_raw[ExperimentKey.TENSORBOARD_LOG_DIR]
+                ),
             ),
             data=DataConfig(
-                cities=tuple(int(c) for c in data_raw["cities"]),
-                context_sizes=tuple(int(c) for c in data_raw["context_sizes"]),
-                seeds=tuple(int(s) for s in data_raw["seeds"]),
-                test_size=int(data_raw["test_size"]),
+                cities=tuple(int(c) for c in data_raw[DataKey.CITIES]),
+                context_sizes=tuple(
+                    int(c) for c in data_raw[DataKey.CONTEXT_SIZES]
+                ),
+                seeds=tuple(int(s) for s in data_raw[DataKey.SEEDS]),
+                test_size=int(data_raw[DataKey.TEST_SIZE]),
             ),
             models=ModelsConfig(
-                include_tabpfn=bool(models_raw.get("include_tabpfn", True)),
+                include_tabpfn=bool(
+                    models_raw.get(ModelsKey.INCLUDE_TABPFN, True)
+                ),
                 selected=selected,
                 tabpfn=TabPFNConfig(
                     n_estimators=int(n_est_raw) if n_est_raw is not None else None
                 ),
-                ridge=RidgeConfig(alpha=float(ridge_raw.get("alpha", 1.0))),
+                ridge=RidgeConfig(
+                    alpha=float(ridge_raw.get(ModelParamKey.ALPHA, RidgeConfig.alpha))
+                ),
                 random_forest=RandomForestConfig(
-                    n_estimators=int(rf_raw.get("n_estimators", 100)),
-                    n_jobs=int(rf_raw.get("n_jobs", 1)),
+                    n_estimators=int(
+                        rf_raw.get(
+                            ModelParamKey.N_ESTIMATORS,
+                            RandomForestConfig.n_estimators,
+                        )
+                    ),
+                    n_jobs=int(
+                        rf_raw.get(ModelParamKey.N_JOBS, RandomForestConfig.n_jobs)
+                    ),
                 ),
                 lightgbm=LightGBMConfig(
-                    n_estimators=int(lgbm_raw.get("n_estimators", 100)),
-                    min_child_samples=int(lgbm_raw.get("min_child_samples", 5)),
-                    n_jobs=int(lgbm_raw.get("n_jobs", 1)),
+                    n_estimators=int(
+                        lgbm_raw.get(
+                            ModelParamKey.N_ESTIMATORS,
+                            LightGBMConfig.n_estimators,
+                        )
+                    ),
+                    min_child_samples=int(
+                        lgbm_raw.get(
+                            ModelParamKey.MIN_CHILD_SAMPLES,
+                            LightGBMConfig.min_child_samples,
+                        )
+                    ),
+                    n_jobs=int(
+                        lgbm_raw.get(ModelParamKey.N_JOBS, LightGBMConfig.n_jobs)
+                    ),
                 ),
             ),
             raw_dict=raw,

@@ -11,6 +11,39 @@ class ConfigSection(StrEnum):
     MODELS = "models"
 
 
+class ExperimentKey(StrEnum):
+    NAME = "name"
+    USE_RAW_DATA = "use_raw_data"
+    USE_TENSORBOARD = "use_tensorboard"
+    RAW_DATA_DIR = "raw_data_dir"
+    OUTPUT_CSV = "output_csv"
+    FIGURES_DIR = "figures_dir"
+    TENSORBOARD_LOG_DIR = "tensorboard_log_dir"
+
+
+class DataKey(StrEnum):
+    CITIES = "cities"
+    CONTEXT_SIZES = "context_sizes"
+    SEEDS = "seeds"
+    TEST_SIZE = "test_size"
+
+
+class ModelsKey(StrEnum):
+    INCLUDE_TABPFN = "include_tabpfn"
+    SELECTED = "selected"
+    TABPFN = "tabpfn"
+    RIDGE = "ridge"
+    RANDOM_FOREST = "random_forest"
+    LIGHTGBM = "lightgbm"
+
+
+class ModelParamKey(StrEnum):
+    N_ESTIMATORS = "n_estimators"
+    ALPHA = "alpha"
+    N_JOBS = "n_jobs"
+    MIN_CHILD_SAMPLES = "min_child_samples"
+
+
 class ModelName(StrEnum):
     LINEAR_REGRESSION = "LinearRegression"
     RIDGE = "Ridge"
