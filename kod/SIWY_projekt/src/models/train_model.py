@@ -1,7 +1,9 @@
 from itertools import permutations
 from math import factorial
+from pathlib import Path
 
 import numpy as np
+from dotenv import load_dotenv
 from sklearn.compose import ColumnTransformer
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_absolute_error, r2_score
@@ -172,6 +174,7 @@ def run_experiment(
 
 
 def main() -> None:
+    load_dotenv(Path(__file__).resolve().parents[2] / ".env")
     # Compare increasing sample sizes from the same 7-city route population.
     for sample_size in (40, 100, 200, 360):
         run_experiment(7, 42, sample_size)

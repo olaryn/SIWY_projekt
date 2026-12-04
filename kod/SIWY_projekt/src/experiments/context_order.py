@@ -1,4 +1,5 @@
 import numpy as np
+from dotenv import load_dotenv
 from sklearn.metrics import mean_absolute_error, r2_score
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import make_pipeline
@@ -59,6 +60,7 @@ def run_experiment(
     print(f"Maksymalna różnica predykcji: {difference.max():.4f}\n")
 
 def main() -> None:
+    load_dotenv(PROJECT_ROOT / ".env")
     print(("============= 7 miast ============="))
     # Compare increasing sample sizes from the same 7-city route population.
     for sample_size in (40, 200, 360):

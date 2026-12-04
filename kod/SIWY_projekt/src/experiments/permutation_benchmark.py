@@ -12,6 +12,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import yaml
+from dotenv import load_dotenv
 from lightgbm import LGBMRegressor
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import LinearRegression, Ridge
@@ -365,6 +366,7 @@ def run_benchmark(config: BenchmarkConfig, resume: bool = False) -> pd.DataFrame
 
 
 def main() -> None:
+    load_dotenv(PROJECT_ROOT / ".env")
     args = parse_args()
     config = BenchmarkConfig.from_yaml(args.config)
     run_benchmark(config, resume=args.resume)
